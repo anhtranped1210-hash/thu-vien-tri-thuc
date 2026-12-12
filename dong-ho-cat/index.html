@@ -1541,6 +1541,13 @@ form .error {
   border-radius: 9px;
   padding: 1em 1.3em;
 }
+/* Keep the editor from merging the following paragraph into a deleted box. */
+.body aside[data-deleting] {
+  display: inline-block;
+}
+.body aside[data-deleting] * {
+  display: inline;
+}
 .body aside:before {
   content: '✧  NGUYÊN LÝ CỐT LÕI';
   display: block;
@@ -4358,8 +4365,50 @@ function format(key) {
       command(key);
   }
 }
+function deleteEmptyPrinciple(e) {
+  if (!editing || !activeEditor || e.target !== activeEditor || e.isComposing ||
+      e.defaultPrevented || !e.cancelable) return;
+  const s = getSelection();
+  if (!s.rangeCount || !s.isCollapsed) return;
+  const node = s.anchorNode;
+  const box = (node.nodeType === 1 ? node : node.parentElement)?.closest('aside');
+  if (!box || !activeEditor.contains(box) ||
+      box.textContent.replace(/[\s\u200B\uFEFF]/g, '') ||
+      box.querySelector('img,table,hr,aside,[contenteditable="false"]')) return;
+
+  e.preventDefault();
+  // Delete a single selectable unit through the editor's native undo history.
+  if (!box.querySelector('br')) box.append(document.createElement('br'));
+  box.dataset.deleting = '';
+  const r = document.createRange();
+  r.selectNode(box);
+  selectRange(r);
+  try {
+    document.execCommand('delete');
+  } finally {
+    delete box.dataset.deleting;
+  }
+  if (box.isConnected) {
+    r.setStartBefore(box);
+    r.collapse(true);
+    box.remove();
+    selectRange(r);
+    write(activeEditor);
+  } else if (s.rangeCount && activeEditor.contains(s.anchorNode)) {
+    range = s.getRangeAt(0).cloneRange();
+  }
+}
+reader.addEventListener('beforeinput', (e) => {
+  if (e.inputType === 'deleteContentForward' || e.inputType === 'deleteContentBackward')
+    deleteEmptyPrinciple(e);
+});
 reader.addEventListener('keydown', (e) => {
   if (!editing || !activeEditor) return;
+  if ((e.key === 'Delete' || e.key === 'Backspace') &&
+      !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    deleteEmptyPrinciple(e);
+    return;
+  }
   if (e.key === 'Tab') {
     const cell = currentBlock('th,td');
     if (!cell) return;
